@@ -12,7 +12,7 @@ namespace DeanH_WeatherApp.Controllers
 {
     public class HomeController : Controller
     {
-	public string apiKey = "API_KEY";
+        public string apiKey = "API_KEY";
 
         private readonly HttpClient _httpClient = new HttpClient();
 
