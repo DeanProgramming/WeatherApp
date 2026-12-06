@@ -1,15 +1,47 @@
-﻿document.getElementById('sunRise').textContent = formattedSunriseTime;
-document.getElementById('sunSet').textContent = formattedSunsetTime;
+﻿function refreshMap(latitude, longitude) {
+    var iframe = document.getElementById('mapIframe');
+    var src = `https://www.openstreetmap.org/export/embed.html?bbox=${longitude - 0.008}%2C${latitude - 0.005}%2C${longitude + 0.008}%2C${latitude + 0.005}&amp;layer=mapnik`;
+    iframe.src = src;
+}
 
-refreshMap(data.coord.lat, data.coord.lon);
-
-// Show the weather information
-document.getElementById('weatherInfo').classList.remove('hidden');
-document.getElementById('errorMessage').textContent = '';
+function fetchCurrentWeather(url) {
+    fetch(url)
+        .then(response => {
+            if (response.ok) {
+                return response.json();
+            } else {
+                document.getElementById('errorMessage').textContent = 'Please enter a valid location.';
+                return null;  // Resolve with null to avoid console error
+            }
         })
-        .catch (error => {
-    document.getElementById('errorMessage').textContent = 'Please enter a valid location.';
-});
+        .then(data => {
+            if (data.main == null) {
+                document.getElementById('errorMessage').textContent = 'Please enter a valid location.';
+                return;
+            }
+
+            document.getElementById('temperature').textContent = data.main.temp;
+            document.getElementById('humidity').textContent = data.main.humidity;
+            document.getElementById('weatherDescription').textContent = data.weather[0].description;
+
+            const sunriseDate = new Date(data.sys.sunrise * 1000);
+            const sunsetDate = new Date(data.sys.sunset * 1000);
+
+            const formattedSunriseTime = sunriseDate.toLocaleTimeString().slice(0, 5);
+            const formattedSunsetTime = sunsetDate.toLocaleTimeString().slice(0, 5);
+
+            document.getElementById('sunRise').textContent = formattedSunriseTime;
+            document.getElementById('sunSet').textContent = formattedSunsetTime;
+
+            refreshMap(data.coord.lat, data.coord.lon);
+
+            // Show the weather information
+            document.getElementById('weatherInfo').classList.remove('hidden');
+            document.getElementById('errorMessage').textContent = '';
+        })
+        .catch(error => {
+            document.getElementById('errorMessage').textContent = 'Please enter a valid location.';
+        });
 }
 
 if (navigator.geolocation) {
