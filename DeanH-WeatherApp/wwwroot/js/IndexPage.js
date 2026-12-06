@@ -4,96 +4,88 @@
     iframe.src = src;
 }
 
-function fetchCurrentWeather(url) {
-    fetch(url)
-        .then(response => {
-            if (response.ok) {
-                return response.json();
-            } else {
-                document.getElementById('errorMessage').textContent = 'Please enter a valid location.';
-                return null;  // Resolve with null to avoid console error
-            }
-        })
-        .then(data => {
-            if (data.main == null) {
-                document.getElementById('errorMessage').textContent = 'Please enter a valid location.';
-                return;
-            }
+let activeSearch;
 
-            document.getElementById('temperature').textContent = data.main.temp;
-            document.getElementById('humidity').textContent = data.main.humidity;
-            document.getElementById('weatherDescription').textContent = data.weather[0].description;
-
-            const sunriseDate = new Date(data.sys.sunrise * 1000);
-            const sunsetDate = new Date(data.sys.sunset * 1000);
-
-            const formattedSunriseTime = sunriseDate.toLocaleTimeString().slice(0, 5);
-            const formattedSunsetTime = sunsetDate.toLocaleTimeString().slice(0, 5);
-
-            document.getElementById('sunRise').textContent = formattedSunriseTime;
-            document.getElementById('sunSet').textContent = formattedSunsetTime;
-
-            refreshMap(data.coord.lat, data.coord.lon);
-
-            // Show the weather information
-            document.getElementById('weatherInfo').classList.remove('hidden');
-            document.getElementById('errorMessage').textContent = '';
-        })
-        .catch(error => {
-            document.getElementById('errorMessage').textContent = 'Please enter a valid location.';
-        });
+function resetSearch() {
+    activeSearch?.abort();
+    activeSearch = new AbortController();
+    document.getElementById('weatherInfo').classList.add('hidden');
+    document.getElementById('forecastTitle').textContent = '';
+    document.getElementById('forecastContainer').replaceChildren();
+    document.getElementById('errorMessage').textContent = '';
+    document.getElementById('forecastError').textContent = '';
+    return activeSearch.signal;
 }
 
-if (navigator.geolocation) {
-    navigator.geolocation.getCurrentPosition(
-        (position) => {
-            // Handle the user's current position
-            var url = '/Home/GetWeatherByLatLong?lat=' + position.coords.latitude + "&lon=" + position.coords.longitude;
-            fetchCurrentWeather(url);
-            var url = '/Home/Get5DayForecastByLatLong?lat=' + position.coords.latitude + "&lon=" + position.coords.longitude;
-            fetchNextFiveDayWeather(url);
-        },
-        (error) => {
-            console.error(error);
+async function loadWeather(url, signal, render, errorId, label) {
+    const error = document.getElementById(errorId);
+    try {
+        const response = await fetch(url, { signal });
+        if (signal.aborted) return;
+        if (!response.ok) {
+            const messages = {
+                400: 'Enter a town or valid coordinates.',
+                404: 'Location not found.',
+                504: 'The weather service timed out. Try again.'
+            };
+            error.textContent = label + ': ' + (messages[response.status] ??
+                'The weather service is unavailable. Try again later.');
+            return;
         }
-    );
-} else {
-    // Geolocation is not supported
-    console.log("Not Supported");
+        const data = await response.json();
+        if (!signal.aborted) render(data);
+    } catch {
+        if (!signal.aborted) error.textContent = label + ': Unable to load weather data. Try again.';
+    }
+}
+
+function renderCurrentWeather(data) {
+    document.getElementById('temperature').textContent = data.main.temp;
+    document.getElementById('humidity').textContent = data.main.humidity;
+    document.getElementById('weatherDescription').textContent = data.weather[0].description;
+
+    const sunriseDate = new Date(data.sys.sunrise * 1000);
+    const sunsetDate = new Date(data.sys.sunset * 1000);
+
+    const formattedSunriseTime = sunriseDate.toLocaleTimeString().slice(0, 5);
+    const formattedSunsetTime = sunsetDate.toLocaleTimeString().slice(0, 5);
+
+    document.getElementById('sunRise').textContent = formattedSunriseTime;
+    document.getElementById('sunSet').textContent = formattedSunsetTime;
+
+    refreshMap(data.coord.lat, data.coord.lon);
+
+    // Show the weather information
+    document.getElementById('weatherInfo').classList.remove('hidden');
+}
+
+function searchWeather(suffix, params, signal) {
+    const query = new URLSearchParams(params);
+    loadWeather(`/Home/GetWeatherBy${suffix}?${query}`, signal, renderCurrentWeather,
+        'errorMessage', 'Current weather');
+    loadWeather(`/Home/Get5DayForecastBy${suffix}?${query}`, signal, forecast => {
+        const days = summarizeDailyForecast(forecast.list, forecast.city.timezone);
+        renderDailyForecast(days, document.getElementById('forecastTitle'),
+            document.getElementById('forecastContainer'));
+    }, 'forecastError', 'Forecast');
 }
 
 function updateWeather() {
-    var location = document.getElementById('locationInput').value;
-    var url = '/Home/GetWeatherByLocation?location=' + encodeURIComponent(location);
-
-    // Check if the location is not empty
-    if (location !== '') {
-        var url = '/Home/GetWeatherByLocation?location=' + encodeURIComponent(location);
-        fetchCurrentWeather(url);
-        var url = '/Home/Get5DayForecastByLocation?location=' + encodeURIComponent(location);
-        fetchNextFiveDayWeather(url);
-    } else {
-        // Display an error message or take appropriate action for empty location
-        document.getElementById('errorMessage').textContent = 'Please enter a valid location.';
+    const signal = resetSearch();
+    const location = document.getElementById('locationInput').value.trim();
+    if (!location) {
+        document.getElementById('errorMessage').textContent = 'Enter a town or city.';
+        return;
     }
+    searchWeather('Location', { location }, signal);
 }
 
-async function fetchNextFiveDayWeather(url) {
-    const title = document.getElementById('forecastTitle');
-    const container = document.getElementById('forecastContainer');
-    try {
-        const response = await fetch(url);
-        const forecast = response.ok ? await response.json() : null;
-        if (!Array.isArray(forecast?.list) || !Number.isFinite(forecast.city?.timezone)) {
-            throw new Error('Forecast readings or city time zone missing.');
-        }
-
-        const days = summarizeDailyForecast(forecast.list, forecast.city.timezone);
-        renderDailyForecast(days, title, container);
-    } catch {
-        renderDailyForecast([], title, container);
-        document.getElementById('errorMessage').textContent = 'Please enter a valid location.';
-    }
+if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(position => {
+        if (activeSearch) return;
+        searchWeather('LatLong', { lat: position.coords.latitude, lon: position.coords.longitude },
+            resetSearch());
+    });
 }
 
 function summarizeDailyForecast(readings, utcOffsetSeconds) {

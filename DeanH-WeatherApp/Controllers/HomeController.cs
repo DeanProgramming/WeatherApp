@@ -1,119 +1,64 @@
-﻿using DeanH_WeatherApp.Models;
+﻿using System.Globalization;
+using System.Net;
+using DeanH_WeatherApp.Models;
+using DeanH_WeatherApp.Services;
 using Microsoft.AspNetCore.Mvc;
 using Newtonsoft.Json;
 
-namespace DeanH_WeatherApp.Controllers
+namespace DeanH_WeatherApp.Controllers;
+
+public class HomeController(OpenWeatherClient client) : Controller
 {
-    public class HomeController : Controller
+    public IActionResult Index() => View();
+
+    public Task<IActionResult> GetWeatherByLocation(string? location, CancellationToken token = default) =>
+        Search<WeatherData>(TownQuery(location), client.GetCurrentAsync, token);
+
+    public Task<IActionResult> GetWeatherByLatLong(string? lat, string? lon, CancellationToken token = default) =>
+        Search<WeatherData>(CoordinateQuery(lat, lon), client.GetCurrentAsync, token);
+
+    public Task<IActionResult> Get5DayForecastByLocation(string? location, CancellationToken token = default) =>
+        Search<NextFiveDayForecastData.Root>(TownQuery(location), client.GetForecastAsync, token);
+
+    public Task<IActionResult> Get5DayForecastByLatLong(string? lat, string? lon, CancellationToken token = default) =>
+        Search<NextFiveDayForecastData.Root>(CoordinateQuery(lat, lon), client.GetForecastAsync, token);
+
+    private static string? TownQuery(string? location) =>
+        string.IsNullOrWhiteSpace(location) ? null : $"q={Uri.EscapeDataString(location.Trim())}";
+
+    private static string? CoordinateQuery(string? lat, string? lon)
     {
-        public string apiKey = "API_KEY";
+        static bool Valid(string? value, int limit, out double number) =>
+            double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out number)
+            && Math.Abs(number) <= limit;
 
-        private readonly HttpClient _httpClient = new HttpClient();
+        if (!Valid(lat, 90, out var latitude) || !Valid(lon, 180, out var longitude))
+            return null;
 
+        return FormattableString.Invariant($"lat={latitude}&lon={longitude}");
+    }
 
-        public HomeController(IHttpClientFactory httpClientFactory)
+    private async Task<IActionResult> Search<T>(string? query,
+        Func<string, CancellationToken, Task<T>> fetch, CancellationToken token)
+    {
+        if (query is null)
+            return BadRequest("Enter a town or valid latitude and longitude.");
+
+        try
         {
-            _httpClient = httpClientFactory.CreateClient(); 
-        } 
-
-        public IActionResult Index()
+            return Json(await fetch(query, token));
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
         {
-            return View();
+            return NotFound("Location not found.");
         }
-
-        public async Task<IActionResult?> GetWeatherByLocation(string location)
-        { 
-            if (string.IsNullOrWhiteSpace(location))
-            { 
-                return null; 
-            }
-
-            string apiUrl = $"weather?q={location}&appid={apiKey}&units=metric";
-            return await GetWeather(apiUrl);
-        }
-
-        public async Task<IActionResult?> GetWeatherByLatLong(string lat, string lon)
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
-            if (string.IsNullOrWhiteSpace(lat) || string.IsNullOrWhiteSpace(lon))
-            {
-                return View();
-            }
-
-            string apiUrl = $"weather?lat={lat}&lon={lon}&appid={apiKey}&units=metric";
-            return await GetWeather(apiUrl);
+            return StatusCode(504, "The weather service timed out.");
         }
-
-        private async Task<IActionResult?> GetWeather(string apiUrl)
+        catch (Exception ex) when (ex is HttpRequestException or JsonException)
         {
-            try
-            {
-                    
-                _httpClient.BaseAddress = new Uri("https://api.openweathermap.org/data/2.5/");
-                HttpResponseMessage response = await _httpClient.GetAsync(apiUrl);
-
-                WeatherData weatherData = new WeatherData(); 
-
-                if (response.IsSuccessStatusCode)
-                {
-                    string responseBody = await response.Content.ReadAsStringAsync(); 
-                    weatherData = JsonConvert.DeserializeObject<WeatherData>(responseBody);
-                }
-                else
-                {                
-                    return Json(null);
-                }   
-
-                return Json(weatherData); 
-            }
-            catch (Exception ex)
-            {   
-                Console.WriteLine($"Exception caught: {ex}");
-                return StatusCode(500, "Internal Server Error");
-            }
-        }
-
-        public async Task<IActionResult?> Get5DayForecastByLocation(string location)
-        {
-            if (string.IsNullOrWhiteSpace(location))
-            { 
-                return null; 
-            }
-
-            string apiUrl = $"forecast?q={location}&appid={apiKey}&units=metric";
-            return await Get5DayForecastWeather(apiUrl);
-        }
-
-        public async Task<IActionResult?> Get5DayForecastByLatLong(string lat, string lon)
-        {
-            if (string.IsNullOrWhiteSpace(lat) || string.IsNullOrWhiteSpace(lon))
-            {
-                return View();
-            }
-
-            string apiUrl = $"forecast?lat={lat}&lon={lon}&appid={apiKey}&units=metric";
-            return await Get5DayForecastWeather(apiUrl);
-        }
-
-        private async Task<IActionResult?> Get5DayForecastWeather(string apiUrl)
-        { 
-            try
-            {
-                _httpClient.BaseAddress = new Uri("https://api.openweathermap.org/data/2.5/");
-                using var response = await _httpClient.GetAsync(apiUrl);
-                if (!response.IsSuccessStatusCode)
-                {
-                    return Json(null);
-                }
-
-                var responseBody = await response.Content.ReadAsStringAsync();
-                var forecast = JsonConvert.DeserializeObject<NextFiveDayForecastData.Root>(responseBody);
-                return Json(forecast);
-            }
-            catch (Exception)
-            {
-                return StatusCode(500, "Internal Server Error");
-            }
+            return StatusCode(502, "The weather service is unavailable.");
         }
     }
 }
-

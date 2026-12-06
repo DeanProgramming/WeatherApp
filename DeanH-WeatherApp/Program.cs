@@ -1,6 +1,12 @@
+using DeanH_WeatherApp.Services;
+
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddHttpClient();
+builder.Services.AddHttpClient<OpenWeatherClient>(client =>
+{
+    client.BaseAddress = new Uri("https://api.openweathermap.org/data/2.5/");
+    client.Timeout = TimeSpan.FromSeconds(10);
+}).RemoveAllLoggers(); // OpenWeather includes the API key in the request URL.
 
 // Add services to the container.
 builder.Services.AddControllersWithViews();
