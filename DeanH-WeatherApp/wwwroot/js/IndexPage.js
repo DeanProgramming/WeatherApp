@@ -1,47 +1,15 @@
-﻿function refreshMap(latitude, longitude) {
-    var iframe = document.getElementById('mapIframe');
-    var src = `https://www.openstreetmap.org/export/embed.html?bbox=${longitude - 0.008}%2C${latitude - 0.005}%2C${longitude + 0.008}%2C${latitude + 0.005}&amp;layer=mapnik`;
-    iframe.src = src;
-}
+﻿document.getElementById('sunRise').textContent = formattedSunriseTime;
+document.getElementById('sunSet').textContent = formattedSunsetTime;
 
-function fetchCurrentWeather(url) {
-    fetch(url)
-        .then(response => {
-            if (response.ok) {
-                return response.json();
-            } else {
-                document.getElementById('errorMessage').textContent = 'Please enter a valid location.';
-                return null;  // Resolve with null to avoid console error
-            }
+refreshMap(data.coord.lat, data.coord.lon);
+
+// Show the weather information
+document.getElementById('weatherInfo').classList.remove('hidden');
+document.getElementById('errorMessage').textContent = '';
         })
-        .then(data => {
-            if (data.main == null) {
-                document.getElementById('errorMessage').textContent = 'Please enter a valid location.';
-                return;
-            }
-
-            document.getElementById('temperature').textContent = data.main.temp;
-            document.getElementById('humidity').textContent = data.main.humidity;
-            document.getElementById('weatherDescription').textContent = data.weather[0].description;
-
-            const sunriseDate = new Date(data.sys.sunrise * 1000);
-            const sunsetDate = new Date(data.sys.sunset * 1000);
-
-            const formattedSunriseTime = sunriseDate.toLocaleTimeString().slice(0, 5);
-            const formattedSunsetTime = sunsetDate.toLocaleTimeString().slice(0, 5);
-
-            document.getElementById('sunRise').textContent = formattedSunriseTime;
-            document.getElementById('sunSet').textContent = formattedSunsetTime;
-
-            refreshMap(data.coord.lat, data.coord.lon);
-
-            // Show the weather information
-            document.getElementById('weatherInfo').classList.remove('hidden');
-            document.getElementById('errorMessage').textContent = '';
-        })
-        .catch(error => {
-            document.getElementById('errorMessage').textContent = 'Please enter a valid location.';
-        });
+        .catch (error => {
+    document.getElementById('errorMessage').textContent = 'Please enter a valid location.';
+});
 }
 
 if (navigator.geolocation) {
@@ -78,114 +46,78 @@ function updateWeather() {
     }
 }
 
+async function fetchNextFiveDayWeather(url) {
+    const title = document.getElementById('forecastTitle');
+    const container = document.getElementById('forecastContainer');
+    try {
+        const response = await fetch(url);
+        const forecast = response.ok ? await response.json() : null;
+        if (!Array.isArray(forecast?.list) || !Number.isFinite(forecast.city?.timezone)) {
+            throw new Error('Forecast readings or city time zone missing.');
+        }
 
-function isSameDay(date1, date2) {
-    return date1.substr(0, 10) === date2.substr(0, 10);
-}
-
-class NextDaysData {
-    constructor() {
-        this.date = "";
-        this.displayDate = "";
-        this.averageTemperature = 0;
-        this.highTemperature = 0;
-        this.lowTemperature = 0;
+        const days = summarizeDailyForecast(forecast.list, forecast.city.timezone);
+        renderDailyForecast(days, title, container);
+    } catch {
+        renderDailyForecast([], title, container);
+        document.getElementById('errorMessage').textContent = 'Please enter a valid location.';
     }
 }
 
-function fetchNextFiveDayWeather(url) {
-    fetch(url)
-        .then(response => {
-            if (response.ok) {
-                return response.json();
-            } else {
-                document.getElementById('errorMessage').textContent = 'Please enter a valid location.';
-                return null;
-            }
-        })
-        .then(data => {
-            if (data == null) {
-                document.getElementById('errorMessage').textContent = 'Please enter a valid location.';
-                return;
-            }
+function summarizeDailyForecast(readings, utcOffsetSeconds) {
+    const intervalSeconds = 3 * 60 * 60;
+    const readingsPerDay = 8;
+    const temperaturesByDate = new Map();
 
-            const forecastContainer = document.getElementById('forecastContainer');
-            const forecastTitle = document.getElementById('forecastTitle');
-            // Clear previous content
-            forecastContainer.innerHTML = '';
-            forecastTitle.innerHTML = '';
+    for (const reading of readings) {
+        if (!Number.isInteger(reading?.dt) || !Number.isFinite(reading.main?.temp)) continue;
 
-            var currentTime = new Date().toISOString();
-            currentTime = currentTime.substr(0, 10);
+        // Shift the UTC timestamp before taking the date so the browser's time zone is irrelevant.
+        const cityTime = new Date((reading.dt + utcOffsetSeconds) * 1000);
+        const date = cityTime.toISOString().slice(0, 10);
+        if (!temperaturesByDate.has(date)) {
+            temperaturesByDate.set(date, new Map());
+        }
+        temperaturesByDate.get(date).set(reading.dt, reading.main.temp);
+    }
 
-            const nextCoupleDaysForecast = [];
+    const days = [];
+    for (const date of [...temperaturesByDate.keys()].sort()) {
+        const byTimestamp = temperaturesByDate.get(date);
+        if (byTimestamp.size !== readingsPerDay) continue;
 
-            let averageTemperature = 0;
-            let lowestTemperature = 100;
-            let highestTemperature = -100;
-            let dateSets = 0;
+        const times = [...byTimestamp.keys()].sort((a, b) => a - b);
+        if (!times.every((time, i) => time === times[0] + i * intervalSeconds)) continue;
 
-            data.forEach(day => {
-                if (isSameDay(day.dt_txt, currentTime)) {
-                    averageTemperature += day.main.temp;
-                    dateSets++;
-                    lowestTemperature = Math.min(lowestTemperature, day.main.temp);
-                    highestTemperature = Math.max(highestTemperature, day.main.temp);
-                } else {
-                    const nextDay = new NextDaysData();
-
-                    let month = currentTime.slice(5, 7);
-                    let dayOfMonth = currentTime.slice(8, 10);
-
-                    nextDay.date = currentTime;
-                    nextDay.displayDate = dayOfMonth + "-" + month;
-                    nextDay.averageTemperature = (averageTemperature / dateSets);
-                    nextDay.lowTemperature = lowestTemperature;
-                    nextDay.highTemperature = highestTemperature;
-                    nextCoupleDaysForecast.push(nextDay);
-
-                    averageTemperature = day.main.temp;
-                    dateSets = 1;
-                    currentTime = day.dt_txt;
-                    lowestTemperature = 100;
-                    highestTemperature = -100;
-                }
-            });
-
-            let startIndex = 0;
-
-            if (nextCoupleDaysForecast[0].date == new Date().toISOString().substr(0, 10)) {
-                startIndex++; //Skip if its the current day
-            }
-
-            const dayElement = document.createElement('div');
-            dayElement.className = 'day';
-
-            dayElement.innerHTML = `
-                    <h2>Next ${5 - startIndex} Day Weather Forecast</h2>
-                `;
-            forecastTitle.appendChild(dayElement);
-
-            for (let i = startIndex; i < nextCoupleDaysForecast.length; i++) {
-                const dayElement = document.createElement('div');
-                dayElement.className = 'forecastDay';
-
-                dayElement.innerHTML = `
-                                <p class="date">Date: ${nextCoupleDaysForecast[i].displayDate}</p>
-                            <p class="temperature">Average Temperature:</p>
-                            <p class="temperature"> ${nextCoupleDaysForecast[i].averageTemperature.toFixed(2)} °C</p>
-
-                            <p class="temperature">Highest Temperature:</p>
-                            <p class="temperature"> ${nextCoupleDaysForecast[i].highTemperature.toFixed(2)} °C</p>
-
-                            <p class="temperature">Lowest Temperature:</p>
-                            <p class="temperature"> ${nextCoupleDaysForecast[i].lowTemperature.toFixed(2)} °C</p>
-                    `;
-
-                forecastContainer.appendChild(dayElement);
-            }
-        })
-        .catch(error => {
-            document.getElementById('errorMessage').textContent = 'Please enter a valid location.';
+        const temperatures = [...byTimestamp.values()];
+        const total = temperatures.reduce((sum, temperature) => sum + temperature, 0);
+        days.push({
+            date,
+            averageTemperature: total / temperatures.length,
+            lowTemperature: Math.min(...temperatures),
+            highTemperature: Math.max(...temperatures)
         });
+    }
+    return days;
+}
+
+function renderDailyForecast(days, title, container) {
+    const cards = days.map(day => {
+        const card = container.ownerDocument.createElement('div');
+        card.className = 'forecastDay';
+        const displayDate = `${day.date.slice(8, 10)}-${day.date.slice(5, 7)}`;
+        card.innerHTML = `
+            <p class="date">Date: ${displayDate}</p>
+            <p class="temperature">Average Temperature:</p>
+            <p class="temperature">${day.averageTemperature.toFixed(2)} °C</p>
+            <p class="temperature">Highest Temperature:</p>
+            <p class="temperature">${day.highTemperature.toFixed(2)} °C</p>
+            <p class="temperature">Lowest Temperature:</p>
+            <p class="temperature">${day.lowTemperature.toFixed(2)} °C</p>
+        `;
+        return card;
+    });
+
+    container.replaceChildren(...cards);
+    title.textContent = days.length ? `${days.length}-Day Weather Forecast` : 'No complete forecast days available.';
 }

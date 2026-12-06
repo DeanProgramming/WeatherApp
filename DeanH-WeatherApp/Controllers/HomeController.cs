@@ -1,12 +1,6 @@
 ﻿using DeanH_WeatherApp.Models;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.CodeAnalysis;
 using Newtonsoft.Json;
-using Newtonsoft.Json.Serialization;
-using System;
-using System.Diagnostics;
-using System.Net.Http;
-using System.Threading.Tasks;
 
 namespace DeanH_WeatherApp.Controllers
 {
@@ -105,29 +99,21 @@ namespace DeanH_WeatherApp.Controllers
             try
             {
                 _httpClient.BaseAddress = new Uri("https://api.openweathermap.org/data/2.5/");
-                HttpResponseMessage response = await _httpClient.GetAsync(apiUrl);
-
-                List<NextFiveDayForecastData.List> nextFiveDaysList = new List <NextFiveDayForecastData.List>();
-
-                if (response.IsSuccessStatusCode)
+                using var response = await _httpClient.GetAsync(apiUrl);
+                if (!response.IsSuccessStatusCode)
                 {
-                    string responseBody = await response.Content.ReadAsStringAsync(); 
-                    NextFiveDayForecastData.Root forecastData = JsonConvert.DeserializeObject<NextFiveDayForecastData.Root>(responseBody);
-
-                    // Extract the list of the next 5 days
-                    nextFiveDaysList = forecastData.list.Take(80).ToList();
-
-                    return Json(nextFiveDaysList);
+                    return Json(null);
                 }
-                else
-                {        
-                    return Json(null); 
-                }
+
+                var responseBody = await response.Content.ReadAsStringAsync();
+                var forecast = JsonConvert.DeserializeObject<NextFiveDayForecastData.Root>(responseBody);
+                return Json(forecast);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
                 return StatusCode(500, "Internal Server Error");
             }
         }
     }
 }
+
