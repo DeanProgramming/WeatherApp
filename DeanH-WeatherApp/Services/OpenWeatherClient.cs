@@ -1,11 +1,13 @@
 ﻿using DeanH_WeatherApp.Models;
 using Newtonsoft.Json;
+using DeanH_WeatherApp.Options;
+using Microsoft.Extensions.Options;
 
 namespace DeanH_WeatherApp.Services;
 
-public sealed class OpenWeatherClient(HttpClient http)
+public sealed class OpenWeatherClient(HttpClient http, IOptions<OpenWeatherOptions> options)
 {
-    private const string ApiKey = "API_KEY";
+    private readonly string _apiKey = options.Value.ApiKey.Trim();
 
     public async Task<WeatherData> GetCurrentAsync(string query, CancellationToken token)
     {
@@ -26,7 +28,7 @@ public sealed class OpenWeatherClient(HttpClient http)
 
     private async Task<T> GetAsync<T>(string endpoint, string query, CancellationToken token) where T : class
     {
-        using var response = await http.GetAsync($"{endpoint}?{query}&units=metric&appid={ApiKey}", token);
+        using var response = await http.GetAsync($"{endpoint}?{query}&units=metric&appid={Uri.EscapeDataString(_apiKey)}", token);
         response.EnsureSuccessStatusCode();
         var body = await response.Content.ReadAsStringAsync(token);
         return JsonConvert.DeserializeObject<T>(body)

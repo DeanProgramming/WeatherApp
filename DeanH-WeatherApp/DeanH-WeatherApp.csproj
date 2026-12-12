@@ -5,14 +5,12 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>DeanH_WeatherApp</RootNamespace>
+    <UserSecretsId>8ac62697-8c67-48e7-b703-8114f68eebf9</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.VisualStudio.Web.CodeGeneration.Design"
-                      Version="9.0.0"
-                      PrivateAssets="all" />
-    <PackageReference Include="Newtonsoft.Json"
-                      Version="13.0.4" />
+    <PackageReference Include="Microsoft.VisualStudio.Web.CodeGeneration.Design" Version="9.0.0" PrivateAssets="all" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
   </ItemGroup>
 
 </Project>

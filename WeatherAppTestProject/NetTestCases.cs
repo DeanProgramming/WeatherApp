@@ -6,7 +6,8 @@ using DeanH_WeatherApp.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
 using Moq;
-using Moq.Protected;
+using Moq.Protected;using DeanH_WeatherApp.Options;
+using Microsoft.Extensions.Options;
 
 [TestFixture]
 public class NetTestCases
@@ -39,6 +40,7 @@ public class NetTestCases
     private HttpClient _http = null!;
     private HomeController _controller = null!;
     private Uri? _requestUri;
+    private const string TestApiKey = "test-api-key";
 
     [SetUp]
     public void Setup()
@@ -49,7 +51,13 @@ public class NetTestCases
         {
             BaseAddress = new Uri("https://api.openweathermap.org/data/2.5/")
         };
-        _controller = new HomeController(new OpenWeatherClient(_http));
+        
+        var options = Options.Create(new OpenWeatherOptions
+        {
+            ApiKey = TestApiKey
+        });
+
+        _controller = new HomeController(new OpenWeatherClient(_http, options));
     }
 
     [TearDown]
@@ -236,6 +244,7 @@ public class NetTestCases
         Assert.That(_requestUri!.AbsolutePath, Is.EqualTo($"/data/2.5/{endpoint}"));
         var query = QueryHelpers.ParseQuery(_requestUri.Query);
         Assert.That(query["units"].ToString(), Is.EqualTo("metric"));
+        Assert.That(query["appid"].ToString(), Is.EqualTo(TestApiKey));
         foreach (var (name, expected) in parameters)
         {
             Assert.That(query[name].ToString(), Is.EqualTo(expected), $"Query parameter '{name}'");
