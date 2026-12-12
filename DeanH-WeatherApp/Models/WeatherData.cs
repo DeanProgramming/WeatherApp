@@ -1,33 +1,41 @@
-﻿namespace DeanH_WeatherApp.Models
+﻿using System.Text.Json.Serialization;
+using Newtonsoft.Json;
+
+namespace DeanH_WeatherApp.Models;
+
+public sealed class WeatherData
+{ 
+    public required Coordinates Coord { get; init; }
+     
+    public required WeatherMeasurements Main { get; init; }
+     
+    public required SunTimes Sys { get; init; } 
+    public required WeatherCondition[] Weather { get; init; }
+     
+    public int? timezone { get; init; }
+}
+
+public sealed class WeatherMeasurements
+{ 
+    public double Temp { get; init; }
+
+    public double Humidity { get; init; }
+}
+
+public sealed class Coordinates
+{ 
+    public double Lat { get; init; }
+     
+    public double Lon { get; init; }
+}
+
+public sealed class WeatherCondition
 {
-    public class WeatherData
-    {
-        public required Coord Coord { get; set; }
-        public required MainData Main { get; set; }
-        public required Sys Sys { get; set; }
-        public required Weather[] Weather { get; set; }
-    }
+    public required string Description { get; init; }
+}
 
-    public class MainData
-    {
-        public double Temp { get; set; } 
-        public double Humidity { get; set; }
-    }
-
-    public class Coord
-    {
-        public double Lat { get; set; }
-        public double Lon { get; set; }
-    }
-
-    public class Weather
-    {
-        public required string Description { get; set; }
-    }
-
-    public class Sys
-    {
-        public required string Sunrise { get; set; }
-        public required string Sunset { get; set; }
-    }
+public sealed class SunTimes
+{
+    public long? Sunrise { get; init; }
+    public long? Sunset { get; init; }
 }

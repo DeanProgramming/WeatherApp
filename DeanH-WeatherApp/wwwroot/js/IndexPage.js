@@ -39,19 +39,25 @@ async function loadWeather(url, signal, render, errorId, label) {
     }
 }
 
+// Apply OpenWeather's offset once, then read UTC fields to avoid the browser's time zone.
+function cityDateTime(unixSeconds, utcOffsetSeconds) {
+    if (!Number.isInteger(unixSeconds) || !Number.isInteger(utcOffsetSeconds)) return null;
+
+    const shifted = new Date((unixSeconds + utcOffsetSeconds) * 1000);
+    return Number.isFinite(shifted.getTime()) ? shifted.toISOString() : null;
+}
+
+function formatCityTime(unixSeconds, utcOffsetSeconds) {
+    return cityDateTime(unixSeconds, utcOffsetSeconds)?.slice(11, 16) ?? 'Unavailable';
+}
+
 function renderCurrentWeather(data) {
     document.getElementById('temperature').textContent = data.main.temp;
     document.getElementById('humidity').textContent = data.main.humidity;
     document.getElementById('weatherDescription').textContent = data.weather[0].description;
 
-    const sunriseDate = new Date(data.sys.sunrise * 1000);
-    const sunsetDate = new Date(data.sys.sunset * 1000);
-
-    const formattedSunriseTime = sunriseDate.toLocaleTimeString().slice(0, 5);
-    const formattedSunsetTime = sunsetDate.toLocaleTimeString().slice(0, 5);
-
-    document.getElementById('sunRise').textContent = formattedSunriseTime;
-    document.getElementById('sunSet').textContent = formattedSunsetTime;
+    document.getElementById('sunRise').textContent = formatCityTime(data.sys.sunrise, data.timezone);
+    document.getElementById('sunSet').textContent = formatCityTime(data.sys.sunset, data.timezone);
 
     refreshMap(data.coord.lat, data.coord.lon);
 
@@ -94,11 +100,9 @@ function summarizeDailyForecast(readings, utcOffsetSeconds) {
     const temperaturesByDate = new Map();
 
     for (const reading of readings) {
-        if (!Number.isInteger(reading?.dt) || !Number.isFinite(reading.main?.temp)) continue;
+        const date = cityDateTime(reading?.dt, utcOffsetSeconds)?.slice(0, 10);
+        if (!date || !Number.isFinite(reading.main?.temp)) continue;
 
-        // Shift the UTC timestamp before taking the date so the browser's time zone is irrelevant.
-        const cityTime = new Date((reading.dt + utcOffsetSeconds) * 1000);
-        const date = cityTime.toISOString().slice(0, 10);
         if (!temperaturesByDate.has(date)) {
             temperaturesByDate.set(date, new Map());
         }
