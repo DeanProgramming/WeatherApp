@@ -1,34 +1,39 @@
 using System.Net;
-using System.Net.Http;
-using System.Threading;
-using System.Threading.Tasks;
 using DeanH_WeatherApp.Controllers;
 using DeanH_WeatherApp.Models;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
 using Moq.Protected;
-using NUnit.Framework;
 using Newtonsoft.Json;
-
+using DeanH_WeatherApp.Services;
 
 [TestFixture]
 public class NetTestCases
 {
-    private Mock<IHttpClientFactory> httpClientFactoryMock;
-    private Mock<HttpMessageHandler> httpMessageHandlerMock;
-    private HttpClient httpClient;
+    private Mock<HttpMessageHandler> httpMessageHandlerMock = null!;
+    private HttpClient httpClient = null!;
+    private HomeController controller = null!;
 
     [SetUp]
     public void Setup()
     {
-        httpClientFactoryMock = new Mock<IHttpClientFactory>();
         httpMessageHandlerMock = new Mock<HttpMessageHandler>();
-        httpClient = new HttpClient(httpMessageHandlerMock.Object);
 
-         
-        httpClientFactoryMock.Setup(x => x.CreateClient(It.IsAny<string>())).Returns(httpClient);
+        httpClient = new HttpClient(httpMessageHandlerMock.Object)
+        {
+            BaseAddress = new Uri("https://api.openweathermap.org/data/2.5/")
+        };
+
+        var weatherClient = new OpenWeatherClient(httpClient);
+        controller = new HomeController(weatherClient);
     }
 
+    [TearDown]
+    public void TearDown()
+    {
+        controller.Dispose();
+        httpClient.Dispose();
+    }
 
     [Test]
     public async Task GetWeatherByLocation_ReturnsCorrectResult()
@@ -36,15 +41,13 @@ public class NetTestCases
         // Arrange
         var location = "New York";
         var expectedWeatherData = new WeatherData
-        { 
+        {
             Coord = new Coord { Lat = 1.0, Lon = 2.0 },
             Main = new MainData { Temp = 20.0, Humidity = 50.0 },
             Sys = new Sys { Sunrise = "6:00 AM", Sunset = "6:00 PM" },
             Weather = new[] { new Weather { Description = "Clear sky" } }
         };
 
-        var controller = new HomeController(httpClientFactoryMock.Object);
- 
         var expectedResponse = new HttpResponseMessage
         {
             StatusCode = HttpStatusCode.OK,
@@ -59,20 +62,18 @@ public class NetTestCases
         var result = await controller.GetWeatherByLocation(location) as JsonResult;
 
         // Assert
-        Assert.IsNotNull(result); 
+        Assert.IsNotNull(result);
 
         var actualWeatherData = result.Value as WeatherData;
         Assert.IsNotNull(actualWeatherData);
- 
+
         Assert.AreEqual(expectedWeatherData.Coord.Lat, actualWeatherData.Coord.Lat);
-        Assert.AreEqual(expectedWeatherData.Coord.Lon, actualWeatherData.Coord.Lon); 
+        Assert.AreEqual(expectedWeatherData.Coord.Lon, actualWeatherData.Coord.Lon);
     }
-    
+
     [Test]
     public async Task GetWeatherByLocation_HandlesApiError()
     {
-        var controller = new HomeController(httpClientFactoryMock.Object);
- 
         var httpResponseMessage = new HttpResponseMessage
         {
             StatusCode = HttpStatusCode.InternalServerError
@@ -82,67 +83,55 @@ public class NetTestCases
             .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
             .ReturnsAsync(httpResponseMessage);
 
-        // Act
-        var result = await controller.GetWeatherByLocation("New York") as JsonResult;
+        var result = await controller.GetWeatherByLocation("New York");
 
-        // Assert
-        Assert.IsNotNull(result, "Result should not be null.");
-        Assert.IsNull(result.Value, "Weather data should be null for error response.");
+        Assert.That(result, Is.TypeOf<ObjectResult>());
+
+        var error = (ObjectResult)result;
+
+        Assert.That(error.StatusCode, Is.EqualTo(502));
+        Assert.That(error.Value,
+            Is.EqualTo("The weather service is unavailable."));
     }
 
     [Test]
     public async Task GetWeatherByLocation_EmptyInputString()
-    { 
-        var controller = new HomeController(httpClientFactoryMock.Object);
-        
-        var httpResponseMessage = new HttpResponseMessage
-        {
-            StatusCode = HttpStatusCode.InternalServerError
-        };
+    {
+        var result = await controller.GetWeatherByLocation(" ");
 
-        httpMessageHandlerMock.Protected()
-            .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
-            .ReturnsAsync(httpResponseMessage);
- 
-        httpClientFactoryMock.Setup(x => x.CreateClient(It.IsAny<string>())).Returns(httpClient);
+        Assert.That(result, Is.TypeOf<BadRequestObjectResult>());
 
-        // Act
-        var result = await controller.GetWeatherByLocation(" ") as JsonResult;
-        
-        Assert.IsNull(result, "WeatherData should be null.");
+        var error = (BadRequestObjectResult)result;
+
+        Assert.That(error.StatusCode, Is.EqualTo(400));
+        Assert.That(error.Value, Is.EqualTo("Enter a town or valid latitude and longitude."));
     }
 
     [Test]
     public async Task GetWeatherByLocation_InvalidLocation()
-    { 
-    var controller = new HomeController(httpClientFactoryMock.Object);
-    
-    
+    {
         var httpResponseMessage = new HttpResponseMessage
         {
-            StatusCode = HttpStatusCode.InternalServerError
+            StatusCode = HttpStatusCode.NotFound
         };
 
         httpMessageHandlerMock.Protected()
             .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
             .ReturnsAsync(httpResponseMessage);
- 
-        httpClientFactoryMock.Setup(x => x.CreateClient(It.IsAny<string>())).Returns(httpClient);
- 
-        // Act
-        var result = await controller.GetWeatherByLocation(" ") as JsonResult;
-        
-        Assert.IsNull(result, "WeatherData should be null.");
- 
-        httpMessageHandlerMock.Reset();
-        httpClientFactoryMock.Reset();
+
+        var result = await controller.GetWeatherByLocation("InvalidTownXYZ");
+
+        Assert.That(result, Is.TypeOf<NotFoundObjectResult>());
+
+        var error = (NotFoundObjectResult)result;
+
+        Assert.That(error.StatusCode, Is.EqualTo(404));
+        Assert.That(error.Value, Is.EqualTo("Location not found."));
     }
 
     [Test]
     public async Task GetWeatherByLatAndLong_ReturnsCorrectResult()
-    { 
-        var controller = new HomeController(httpClientFactoryMock.Object);
-    
+    {
         var expectedWeatherData = new WeatherData
         {
             Coord = new Coord { Lat = 40.7128, Lon = -74.0060 },
@@ -153,23 +142,20 @@ public class NetTestCases
 
 
         var httpResponseMessage = new HttpResponseMessage
-        { 
+        {
             Content = new StringContent(JsonConvert.SerializeObject(expectedWeatherData))
         };
 
         httpMessageHandlerMock.Protected()
             .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
             .ReturnsAsync(httpResponseMessage);
- 
-
-        httpClientFactoryMock.Setup(x => x.CreateClient(It.IsAny<string>())).Returns(httpClient);
 
         // Act
         var result = await controller.GetWeatherByLatLong("40.7128", "-74.0060") as JsonResult;
 
         // Assert
         Assert.IsNotNull(result, "Result should not be null.");
-        
+
         var weatherData = result.Value as WeatherData;
         Assert.IsNotNull(weatherData, "Weather data should not be null.");
         Assert.AreEqual(expectedWeatherData.Coord.Lat, weatherData.Coord.Lat, "Latitude should match.");
@@ -177,21 +163,16 @@ public class NetTestCases
 
 
         httpMessageHandlerMock.Protected()
-            .Verify<Task<HttpResponseMessage>>("SendAsync", 
-                Times.Once(), 
+            .Verify<Task<HttpResponseMessage>>("SendAsync",
+                Times.Once(),
                 ItExpr.Is<HttpRequestMessage>(req => req.RequestUri.ToString().Contains("weather")),
                 ItExpr.IsAny<CancellationToken>());
-    
-        httpMessageHandlerMock.Reset();
-        httpClientFactoryMock.Reset();
     }
 
 
     [Test]
     public async Task GetWeatherByLatAndLong_HandlesApiError()
     {
-        var controller = new HomeController(httpClientFactoryMock.Object);
- 
         var httpResponseMessage = new HttpResponseMessage
         {
             StatusCode = HttpStatusCode.InternalServerError
@@ -202,18 +183,20 @@ public class NetTestCases
             .ReturnsAsync(httpResponseMessage);
 
         // Act
-        var result = await controller.GetWeatherByLatLong("40.7128", "-74.0060") as JsonResult;
+        var result = await controller.GetWeatherByLatLong("40.7128", "-74.0060");
 
         // Assert
-        Assert.IsNotNull(result, "Result should not be null.");
-        Assert.IsNull(result.Value, "Weather data should be null for error response.");
+        Assert.That(result, Is.TypeOf<ObjectResult>());
+
+        var error = (ObjectResult)result;
+
+        Assert.That(error.StatusCode, Is.EqualTo(502));
+        Assert.That(error.Value, Is.EqualTo("The weather service is unavailable."));
     }
 
     [Test]
     public async Task GetForecastByLocation_ReturnsCorrectResult()
-    { 
-        var controller = new HomeController(httpClientFactoryMock.Object);
-    
+    {
         var expectedForecastData = new NextFiveDayForecastData.Root
         {
             city = new NextFiveDayForecastData.City
@@ -229,7 +212,7 @@ public class NetTestCases
             },
             cod = "200",
             message = 0,
-            cnt = 5,
+            cnt = 1,
             list = new List<NextFiveDayForecastData.List>
             {
                 new NextFiveDayForecastData.List
@@ -265,45 +248,42 @@ public class NetTestCases
                     pop = 0.1,
                     sys = new NextFiveDayForecastData.Sys { pod = "d" },
                     dt_txt = "2022-01-01 12:00:00"
-                } 
+                }
             }
         };
- 
+
         var httpResponseMessage = new HttpResponseMessage
-        { 
+        {
             Content = new StringContent(JsonConvert.SerializeObject(expectedForecastData))
         };
 
         httpMessageHandlerMock.Protected()
             .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
             .ReturnsAsync(httpResponseMessage);
- 
-        httpClientFactoryMock.Setup(x => x.CreateClient(It.IsAny<string>())).Returns(httpClient);
 
         // Act
-        var result = await controller.Get5DayForecastByLocation("New York") as JsonResult;
-        
+        var result = await controller.Get5DayForecastByLocation("New York");
+
         // Assert
-        Assert.IsNotNull(result, "Result should not be null.");
-        
-        var forecastData = result.Value as List<NextFiveDayForecastData.List>;
-        Assert.IsNotNull(forecastData, "Forecast data should not be null.");  
+        Assert.That(result, Is.TypeOf<JsonResult>());
+        var jsonResult = (JsonResult)result;
+        Assert.That(jsonResult.Value, Is.TypeOf<NextFiveDayForecastData.Root>());
+
+        var forecastData = (NextFiveDayForecastData.Root)jsonResult.Value!;
+        Assert.That(forecastData.city.name, Is.EqualTo(expectedForecastData.city.name));
+        Assert.That(forecastData.list, Has.Count.EqualTo(expectedForecastData.cnt));
+        Assert.That(forecastData.list[0].main.temp, Is.EqualTo(expectedForecastData.list[0].main.temp));
 
         httpMessageHandlerMock.Protected()
-            .Verify<Task<HttpResponseMessage>>("SendAsync", 
-                Times.Once(), 
-                ItExpr.Is<HttpRequestMessage>(req => req.RequestUri.ToString().Contains("forecast")),
+            .Verify<Task<HttpResponseMessage>>("SendAsync",
+                Times.Once(),
+                ItExpr.Is<HttpRequestMessage>(req => req.RequestUri != null && req.RequestUri.AbsolutePath == "/data/2.5/forecast"),
                 ItExpr.IsAny<CancellationToken>());
-    
-        httpMessageHandlerMock.Reset();
-        httpClientFactoryMock.Reset();
     }
-    
+
     [Test]
     public async Task GetForecastByLocation_HandlesApiError()
     {
-        var controller = new HomeController(httpClientFactoryMock.Object);
- 
         var httpResponseMessage = new HttpResponseMessage
         {
             StatusCode = HttpStatusCode.InternalServerError
@@ -314,18 +294,20 @@ public class NetTestCases
             .ReturnsAsync(httpResponseMessage);
 
         // Act
-        var result = await controller.Get5DayForecastByLocation("New York") as JsonResult;
+        var result = await controller.Get5DayForecastByLocation("New York");
 
         // Assert
-        Assert.IsNotNull(result, "Result should not be null.");
-        Assert.IsNull(result.Value, "Forecast data should be null for error response.");
+        Assert.That(result, Is.TypeOf<ObjectResult>());
+
+        var error = (ObjectResult)result;
+
+        Assert.That(error.StatusCode, Is.EqualTo(502));
+        Assert.That(error.Value, Is.EqualTo("The weather service is unavailable."));
     }
 
     [Test]
     public async Task GetForecastByLatAndLong_ReturnsCorrectResult()
-    { 
-        var controller = new HomeController(httpClientFactoryMock.Object);
-    
+    {
         var expectedForecastData = new NextFiveDayForecastData.Root
         {
             city = new NextFiveDayForecastData.City
@@ -341,7 +323,7 @@ public class NetTestCases
             },
             cod = "200",
             message = 0,
-            cnt = 5,
+            cnt = 1,
             list = new List<NextFiveDayForecastData.List>
             {
                 new NextFiveDayForecastData.List
@@ -377,45 +359,42 @@ public class NetTestCases
                     pop = 0.1,
                     sys = new NextFiveDayForecastData.Sys { pod = "d" },
                     dt_txt = "2022-01-01 12:00:00"
-                } 
+                }
             }
         };
- 
+
         var httpResponseMessage = new HttpResponseMessage
-        { 
+        {
             Content = new StringContent(JsonConvert.SerializeObject(expectedForecastData))
         };
 
         httpMessageHandlerMock.Protected()
             .Setup<Task<HttpResponseMessage>>("SendAsync", ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<CancellationToken>())
             .ReturnsAsync(httpResponseMessage);
- 
-        httpClientFactoryMock.Setup(x => x.CreateClient(It.IsAny<string>())).Returns(httpClient);
 
         // Act
-        var result = await controller.Get5DayForecastByLatLong("40.7128", "-74.0060") as JsonResult;
-        
+        var result = await controller.Get5DayForecastByLatLong("40.7128", "-74.0060");
+
         // Assert
-        Assert.IsNotNull(result, "Result should not be null.");
-        
-        var forecastData = result.Value as List<NextFiveDayForecastData.List>;
-        Assert.IsNotNull(forecastData, "Forecast data should not be null.");  
+        Assert.That(result, Is.TypeOf<JsonResult>());
+        var jsonResult = (JsonResult)result;
+        Assert.That(jsonResult.Value, Is.TypeOf<NextFiveDayForecastData.Root>());
+
+        var forecastData = (NextFiveDayForecastData.Root)jsonResult.Value!;
+        Assert.That(forecastData.city.name, Is.EqualTo(expectedForecastData.city.name));
+        Assert.That(forecastData.list, Has.Count.EqualTo(expectedForecastData.cnt));
+        Assert.That(forecastData.list[0].main.temp, Is.EqualTo(expectedForecastData.list[0].main.temp));
 
         httpMessageHandlerMock.Protected()
-            .Verify<Task<HttpResponseMessage>>("SendAsync", 
-                Times.Once(), 
-                ItExpr.Is<HttpRequestMessage>(req => req.RequestUri.ToString().Contains("forecast")),
+            .Verify<Task<HttpResponseMessage>>("SendAsync",
+                Times.Once(),
+                ItExpr.Is<HttpRequestMessage>(req => req.RequestUri != null && req.RequestUri.AbsolutePath == "/data/2.5/forecast"),
                 ItExpr.IsAny<CancellationToken>());
-    
-        httpMessageHandlerMock.Reset();
-        httpClientFactoryMock.Reset();
     }
-    
+
     [Test]
     public async Task GetForecastByLatAndLong_HandlesApiError()
     {
-        var controller = new HomeController(httpClientFactoryMock.Object);
- 
         var httpResponseMessage = new HttpResponseMessage
         {
             StatusCode = HttpStatusCode.InternalServerError
@@ -426,10 +405,14 @@ public class NetTestCases
             .ReturnsAsync(httpResponseMessage);
 
         // Act
-        var result = await controller.Get5DayForecastByLatLong("40.7128", "-74.0060") as JsonResult;
+        var result = await controller.Get5DayForecastByLatLong("40.7128", "-74.0060");
 
         // Assert
-        Assert.IsNotNull(result, "Result should not be null.");
-        Assert.IsNull(result.Value, "Forecast data should be null for error response.");
-    } 
+        Assert.That(result, Is.TypeOf<ObjectResult>());
+
+        var error = (ObjectResult)result;
+
+        Assert.That(error.StatusCode, Is.EqualTo(502));
+        Assert.That(error.Value, Is.EqualTo("The weather service is unavailable."));
+    }
 }
