@@ -15,9 +15,9 @@
         public class Weather
         {
             public int id { get; set; }
-            public string main { get; set; }
-            public string description { get; set; }
-            public string icon { get; set; }
+            public required string main { get; set; }
+            public required string description { get; set; }
+            public required string icon { get; set; }
         }
 
         public class Clouds
@@ -34,28 +34,28 @@
 
         public class Sys
         {
-            public string pod { get; set; }
+            public required string pod { get; set; }
         }
 
         public class List
         {
             public int dt { get; set; }
-            public Main main { get; set; }
-            public List<Weather> weather { get; set; }
-            public Clouds clouds { get; set; }
-            public Wind wind { get; set; }
+            public required Main main { get; set; }
+            public required List<Weather> weather { get; set; }
+            public required Clouds clouds { get; set; }
+            public required Wind wind { get; set; }
             public int visibility { get; set; }
             public double pop { get; set; }
-            public Sys sys { get; set; }
-            public string dt_txt { get; set; }
+            public required Sys sys { get; set; }
+            public required string dt_txt { get; set; }
         }
 
         public class City
         {
             public int id { get; set; }
-            public string name { get; set; }
-            public Coord coord { get; set; }
-            public string country { get; set; }
+            public required string name { get; set; }
+            public required Coord coord { get; set; }
+            public required string country { get; set; }
             public int population { get; set; }
             public int timezone { get; set; }
             public int sunrise { get; set; }
@@ -70,11 +70,11 @@
 
         public class Root
         {
-            public string cod { get; set; }
+            public required string cod { get; set; }
             public int message { get; set; }
             public int cnt { get; set; }
-            public List<List> list { get; set; }
-            public City city { get; set; }
+            public required List<List> list { get; set; }
+            public required City city { get; set; }
         }
     }
 }
