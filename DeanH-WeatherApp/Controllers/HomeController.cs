@@ -11,6 +11,18 @@ public class HomeController(OpenWeatherClient client) : Controller
 {
     public IActionResult Index() => View();
 
+    [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
+    public ViewResult Error()
+    {
+        var result = View(nameof(Error), new ErrorViewModel
+        {
+            RequestId = HttpContext.TraceIdentifier
+        });
+
+        result.StatusCode = StatusCodes.Status500InternalServerError;
+        return result;
+    }
+
     public Task<IActionResult> GetWeatherByLocation(string? location, CancellationToken token = default) =>
         Search<WeatherData>(TownQuery(location), client.GetCurrentAsync, token);
 
