@@ -9,6 +9,9 @@ using Moq;
 using Moq.Protected;
 using DeanH_WeatherApp.Options;
 using Microsoft.Extensions.Options;
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
 
 [TestFixture]
 public class NetTestCases
@@ -20,7 +23,8 @@ public class NetTestCases
         {
           "coord": { "lat": 50.8225, "lon": -0.1372 },
           "main": { "temp": 12.5, "humidity": 76 },
-          "sys": { "sunrise": 1735718400, "sunset": 1735747200 },
+          "timezone": 3600,
+          "sys": { "sunrise": 1780285800, "sunset": 1780344300 },
           "weather": [{ "description": "light rain" }]
         }
         """;
@@ -31,7 +35,16 @@ public class NetTestCases
           "cnt": 2,
           "city": { "name": "New York", "timezone": -18000 },
           "list": [
-            { "dt": 1735711200, "main": { "temp": -2.5 } },
+            {
+              "dt": 1735711200,
+              "dt_txt": "2025-01-01 06:00:00",
+              "main": { "temp": -2.5, "feels_like": -6, "temp_min": -3, "temp_max": -2 },
+              "weather": [{ "main": "Snow", "description": "light snow" }],
+              "wind": { "deg": 280 },
+              "clouds": { "all": 90 },
+              "pop": 0.75,
+              "sys": { "pod": "n" }
+            },
             { "dt": 1735722000, "main": { "temp": 1.5 } }
           ]
         }
@@ -52,7 +65,7 @@ public class NetTestCases
         {
             BaseAddress = new Uri("https://api.openweathermap.org/data/2.5/")
         };
-        
+
         var options = Options.Create(new OpenWeatherOptions
         {
             ApiKey = TestApiKey
@@ -66,6 +79,24 @@ public class NetTestCases
     {
         _controller.Dispose();
         _http.Dispose();
+    }
+
+    [Test]
+    public void Error_Returns500WithRequestIdWithoutCallingOpenWeather()
+    {
+        _controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext { TraceIdentifier = "test-request" }
+        };
+        _controller.TempData = Mock.Of<ITempDataDictionary>();
+
+        var result = _controller.Error();
+
+        Assert.That(result.StatusCode, Is.EqualTo(StatusCodes.Status500InternalServerError));
+        Assert.That(result.ViewName, Is.EqualTo("Error"));
+        Assert.That(result.Model, Is.TypeOf<ErrorViewModel>());
+        Assert.That(((ErrorViewModel)result.Model!).RequestId, Is.EqualTo("test-request"));
+        _handler.VerifyNoOtherCalls();
     }
 
     [Test]
@@ -110,6 +141,72 @@ public class NetTestCases
 
         AssertForecast(result);
         VerifyGet("forecast", ("lat", "40.7128"), ("lon", "-74.006"));
+    }
+
+    [Test]
+    public async Task CurrentWeather_PreservesBrowserFieldsAndNumericSunTimes()
+    {
+        RespondWith(HttpStatusCode.OK, WeatherJson);
+
+        var data = ReadJson<WeatherData>(await _controller.GetWeatherByLocation("Brighton"));
+        var json = JsonSerializer.SerializeToElement(data, JsonSerializerOptions.Web);
+
+        Assert.That(json.GetProperty("timezone").GetInt32(), Is.EqualTo(3600));
+        Assert.That(json.GetProperty("sys").GetProperty("sunrise").GetInt64(), Is.EqualTo(1780285800L));
+        Assert.That(json.GetProperty("sys").GetProperty("sunset").GetInt64(), Is.EqualTo(1780344300L));
+        Assert.That(json.GetProperty("main").GetProperty("temp").GetDouble(), Is.EqualTo(12.5));
+        Assert.That(json.GetProperty("coord").GetProperty("lat").GetDouble(), Is.EqualTo(50.8225));
+        Assert.That(json.GetProperty("weather")[0].GetProperty("description").GetString(),
+            Is.EqualTo("light rain"));
+    }
+
+    [Test]
+    public async Task CurrentWeather_MissingOffsetDoesNotDefaultToUtc()
+    {
+        const string json = """
+            {
+              "coord": { "lat": 50.82, "lon": -0.14 },
+              "main": { "temp": 12, "humidity": 75 },
+              "sys": { "sunrise": 1780285800, "sunset": 1780344300 },
+              "weather": [{ "description": "clear sky" }]
+            }
+            """;
+        RespondWith(HttpStatusCode.OK, json);
+
+        var data = ReadJson<WeatherData>(await _controller.GetWeatherByLocation("Brighton"));
+
+        Assert.That(data.UtcOffsetSeconds, Is.Null);
+        Assert.That(data.Main.Temp, Is.EqualTo(12));
+    }
+
+    [Test]
+    public async Task Forecast_MapsOpenWeatherFieldsAndPreservesBrowserNames()
+    {
+        RespondWith(HttpStatusCode.OK, ForecastJson);
+
+        var result = await _controller.Get5DayForecastByLocation("New York");
+        var forecast = ReadJson<NextFiveDayForecastData>(result);
+        var first = forecast.Readings[0];
+
+        Assert.That(first.Timestamp, Is.EqualTo(1735711200L));
+        Assert.That(first.TimestampText, Is.EqualTo("2025-01-01 06:00:00"));
+        Assert.That(first.Measurements.FeelsLike, Is.EqualTo(-6));
+        Assert.That(first.Measurements.MinimumTemperature, Is.EqualTo(-3));
+        Assert.That(first.Measurements.MaximumTemperature, Is.EqualTo(-2));
+        Assert.That(first.Conditions?[0].Category, Is.EqualTo("Snow"));
+        Assert.That(first.Wind?.DirectionDegrees, Is.EqualTo(280));
+        Assert.That(first.Clouds?.CoveragePercent, Is.EqualTo(90));
+        Assert.That(first.PrecipitationProbability, Is.EqualTo(0.75));
+        Assert.That(first.Metadata?.PartOfDay, Is.EqualTo("n"));
+
+        var json = JsonSerializer.SerializeToElement(forecast, JsonSerializerOptions.Web);
+        var reading = json.GetProperty("list")[0];
+
+        Assert.That(json.GetProperty("city").GetProperty("timezone").GetInt32(), Is.EqualTo(-18000));
+        Assert.That(reading.GetProperty("dt").GetInt64(), Is.EqualTo(1735711200L));
+        Assert.That(reading.GetProperty("main").GetProperty("temp").GetDouble(), Is.EqualTo(-2.5));
+        Assert.That(reading.GetProperty("main").GetProperty("feels_like").GetDouble(), Is.EqualTo(-6));
+        Assert.That(reading.GetProperty("dt_txt").GetString(), Is.EqualTo(first.TimestampText));
     }
 
     [Test]
@@ -208,10 +305,11 @@ public class NetTestCases
         AssertError<ObjectResult>(result, 502, ServiceUnavailable);
     }
 
-    [Test]
-    public async Task GetForecastByLocation_MissingReadingsWithStatus200_Returns502()
+    [TestCase("""{"city":{"name":"New York","timezone":-18000}}""")]
+    [TestCase("""{"city":{"name":"New York"},"list":[]}""")]
+    public async Task GetForecastByLocation_IncompleteForecastWithStatus200_Returns502(string json)
     {
-        RespondWith(HttpStatusCode.OK, """{"city":{"name":"New York","timezone":-18000}}""");
+        RespondWith(HttpStatusCode.OK, json);
 
         var result = await _controller.Get5DayForecastByLocation("New York");
 
@@ -268,16 +366,21 @@ public class NetTestCases
         Assert.That(data.Main.Temp, Is.EqualTo(12.5));
         Assert.That(data.Main.Humidity, Is.EqualTo(76.0));
         Assert.That(data.Weather[0].Description, Is.EqualTo("light rain"));
+        Assert.That(data.UtcOffsetSeconds, Is.EqualTo(3600));
+        Assert.That(data.Sys.Sunrise, Is.EqualTo(1780285800L));
+        Assert.That(data.Sys.Sunset, Is.EqualTo(1780344300L));
     }
 
     private static void AssertForecast(IActionResult result)
     {
-        var forecast = ReadJson<NextFiveDayForecastData.Root>(result);
-        Assert.That(forecast.city.name, Is.EqualTo("New York"));
-        Assert.That(forecast.city.timezone, Is.EqualTo(-18000));
-        Assert.That(forecast.list, Has.Count.EqualTo(2));
-        Assert.That(forecast.cnt, Is.EqualTo(forecast.list.Count));
-        Assert.That(forecast.list.Select(row => row.main.temp), Is.EqualTo(new[] { -2.5, 1.5 }));
+        var forecast = ReadJson<NextFiveDayForecastData>(result);
+        Assert.That(forecast.StatusCode, Is.EqualTo("200"));
+        Assert.That(forecast.City.Name, Is.EqualTo("New York"));
+        Assert.That(forecast.City.UtcOffsetSeconds, Is.EqualTo(-18000));
+        Assert.That(forecast.Readings, Has.Count.EqualTo(2));
+        Assert.That(forecast.ReadingCount, Is.EqualTo(forecast.Readings.Count));
+        Assert.That(forecast.Readings.Select(row => row.Measurements.Temperature),
+            Is.EqualTo(new[] { -2.5, 1.5 }));
     }
 
     private static void AssertError<T>(IActionResult result, int status, string message)

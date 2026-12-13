@@ -1,80 +1,114 @@
-﻿namespace DeanH_WeatherApp.Models
+﻿using System.Text.Json.Serialization;
+using Newtonsoft.Json;
+
+namespace DeanH_WeatherApp.Models;
+ 
+public sealed class NextFiveDayForecastData
 {
-    public class NextFiveDayForecastData
-    { 
-        public class Main
-        {
-            public double temp { get; set; }
-            public double feels_like { get; set; }
-            public double temp_min { get; set; }
-            public double temp_max { get; set; }
-            public int pressure { get; set; }
-            public int humidity { get; set; }
-        }
+    [JsonProperty("cod"), JsonPropertyName("cod")]
+    public string? StatusCode { get; init; }
 
-        public class Weather
-        {
-            public int id { get; set; }
-            public required string main { get; set; }
-            public required string description { get; set; }
-            public required string icon { get; set; }
-        }
+    public int Message { get; init; }
 
-        public class Clouds
-        {
-            public int all { get; set; }
-        }
+    [JsonProperty("cnt"), JsonPropertyName("cnt")]
+    public int ReadingCount { get; init; }
 
-        public class Wind
-        {
-            public double speed { get; set; }
-            public int deg { get; set; }
-            public double gust { get; set; }
-        }
+    [JsonProperty("list"), JsonPropertyName("list")]
+    public required List<ForecastReading> Readings { get; init; }
 
-        public class Sys
-        {
-            public required string pod { get; set; }
-        }
+    public required ForecastCity City { get; init; }
+}
 
-        public class List
-        {
-            public int dt { get; set; }
-            public required Main main { get; set; }
-            public required List<Weather> weather { get; set; }
-            public required Clouds clouds { get; set; }
-            public required Wind wind { get; set; }
-            public int visibility { get; set; }
-            public double pop { get; set; }
-            public required Sys sys { get; set; }
-            public required string dt_txt { get; set; }
-        }
+public sealed class ForecastReading
+{
+    [JsonProperty("dt"), JsonPropertyName("dt")]
+    public long Timestamp { get; init; }
 
-        public class City
-        {
-            public int id { get; set; }
-            public required string name { get; set; }
-            public required Coord coord { get; set; }
-            public required string country { get; set; }
-            public int population { get; set; }
-            public int timezone { get; set; }
-            public int sunrise { get; set; }
-            public int sunset { get; set; }
-        }
+    [JsonProperty("main"), JsonPropertyName("main")]
+    public required ForecastMeasurements Measurements { get; init; }
 
-        public class Coord
-        {
-            public double lat { get; set; }
-            public double lon { get; set; }
-        }
+    [JsonProperty("weather"), JsonPropertyName("weather")]
+    public List<ForecastCondition>? Conditions { get; init; }
 
-        public class Root
-        {
-            public required string cod { get; set; }
-            public int message { get; set; }
-            public int cnt { get; set; }
-            public required List<List> list { get; set; }
-            public required City city { get; set; }
-        }
-    }
+    public ForecastClouds? Clouds { get; init; }
+    public ForecastWind? Wind { get; init; }
+    public int Visibility { get; init; }
+
+    [JsonProperty("pop"), JsonPropertyName("pop")]
+    public double PrecipitationProbability { get; init; }
+
+    [JsonProperty("sys"), JsonPropertyName("sys")]
+    public ForecastMetadata? Metadata { get; init; }
+
+    [JsonProperty("dt_txt"), JsonPropertyName("dt_txt")]
+    public string? TimestampText { get; init; }
+}
+
+public sealed class ForecastMeasurements
+{
+    [JsonProperty("temp"), JsonPropertyName("temp")]
+    public double Temperature { get; init; }
+
+    [JsonProperty("feels_like"), JsonPropertyName("feels_like")]
+    public double FeelsLike { get; init; }
+
+    [JsonProperty("temp_min"), JsonPropertyName("temp_min")]
+    public double MinimumTemperature { get; init; }
+
+    [JsonProperty("temp_max"), JsonPropertyName("temp_max")]
+    public double MaximumTemperature { get; init; }
+
+    public int Pressure { get; init; }
+    public int Humidity { get; init; }
+}
+
+public sealed class ForecastCondition
+{
+    public int Id { get; init; }
+
+    [JsonProperty("main"), JsonPropertyName("main")]
+    public string? Category { get; init; }
+
+    public string? Description { get; init; }
+    public string? Icon { get; init; }
+}
+
+public sealed class ForecastClouds
+{
+    [JsonProperty("all"), JsonPropertyName("all")]
+    public int CoveragePercent { get; init; }
+}
+
+public sealed class ForecastWind
+{
+    public double Speed { get; init; }
+
+    [JsonProperty("deg"), JsonPropertyName("deg")]
+    public int DirectionDegrees { get; init; }
+
+    public double Gust { get; init; }
+}
+
+public sealed class ForecastMetadata
+{
+    [JsonProperty("pod"), JsonPropertyName("pod")]
+    public string? PartOfDay { get; init; }
+}
+
+public sealed class ForecastCity
+{
+    public int Id { get; init; }
+    public required string Name { get; init; }
+
+    [JsonProperty("coord"), JsonPropertyName("coord")]
+    public Coordinates? Coordinates { get; init; }
+
+    public string? Country { get; init; }
+    public int Population { get; init; }
+
+    [JsonProperty("timezone", Required = Required.Always), JsonPropertyName("timezone")]
+    public int UtcOffsetSeconds { get; init; }
+
+    public long Sunrise { get; init; }
+    public long Sunset { get; init; }
 }

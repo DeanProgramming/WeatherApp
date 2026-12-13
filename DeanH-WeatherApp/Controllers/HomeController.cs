@@ -30,10 +30,10 @@ public class HomeController(OpenWeatherClient client) : Controller
         Search<WeatherData>(CoordinateQuery(lat, lon), client.GetCurrentAsync, token);
 
     public Task<IActionResult> Get5DayForecastByLocation(string? location, CancellationToken token = default) =>
-        Search<NextFiveDayForecastData.Root>(TownQuery(location), client.GetForecastAsync, token);
+        Search<NextFiveDayForecastData>(TownQuery(location), client.GetForecastAsync, token);
 
     public Task<IActionResult> Get5DayForecastByLatLong(string? lat, string? lon, CancellationToken token = default) =>
-        Search<NextFiveDayForecastData.Root>(CoordinateQuery(lat, lon), client.GetForecastAsync, token);
+        Search<NextFiveDayForecastData>(CoordinateQuery(lat, lon), client.GetForecastAsync, token);
 
     private static string? TownQuery(string? location) =>
         string.IsNullOrWhiteSpace(location) ? null : $"q={Uri.EscapeDataString(location.Trim())}";

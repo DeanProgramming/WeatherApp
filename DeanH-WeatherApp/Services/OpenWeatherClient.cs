@@ -1,7 +1,7 @@
 ﻿using DeanH_WeatherApp.Models;
 using Newtonsoft.Json;
 using DeanH_WeatherApp.Options;
-using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Options; 
 
 namespace DeanH_WeatherApp.Services;
 
@@ -15,20 +15,23 @@ public sealed class OpenWeatherClient(HttpClient http, IOptions<OpenWeatherOptio
         if (data.Main is null || data.Sys is null || data.Coord is null ||
             string.IsNullOrWhiteSpace(data.Weather?.FirstOrDefault()?.Description))
             throw new JsonSerializationException("Incomplete current weather response.");
+
         return data;
     }
 
-    public async Task<NextFiveDayForecastData.Root> GetForecastAsync(string query, CancellationToken token)
+    public async Task<NextFiveDayForecastData> GetForecastAsync(string query, CancellationToken token)
     {
-        var data = await GetAsync<NextFiveDayForecastData.Root>("forecast", query, token);
-        if (data.city is null || data.list is null)
+        var data = await GetAsync<NextFiveDayForecastData>("forecast", query, token);
+        if (data.City is null || data.Readings is null)
             throw new JsonSerializationException("Incomplete forecast response.");
+
         return data;
     }
 
     private async Task<T> GetAsync<T>(string endpoint, string query, CancellationToken token) where T : class
     {
-        using var response = await http.GetAsync($"{endpoint}?{query}&units=metric&appid={Uri.EscapeDataString(_apiKey)}", token);
+        var url = $"{endpoint}?{query}&units=metric&appid={Uri.EscapeDataString(_apiKey)}";
+        using var response = await http.GetAsync(url, token);
         response.EnsureSuccessStatusCode();
         var body = await response.Content.ReadAsStringAsync(token);
         return JsonConvert.DeserializeObject<T>(body)
