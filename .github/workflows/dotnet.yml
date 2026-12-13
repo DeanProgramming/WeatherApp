@@ -1,18 +1,15 @@
-name: Build, test and publish WeatherApp
+name: Build, test and deploy WeatherApp
 
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Check out repository
@@ -21,7 +18,7 @@ jobs:
       - name: Set up .NET
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '9.0.308'
+          dotnet-version: '9.0.x'
 
       - name: Restore dependencies
         run: dotnet restore DeanH-WeatherApp.sln
@@ -55,6 +52,13 @@ jobs:
           path: ${{ runner.temp }}/TestResults/weather-tests.trx
           if-no-files-found: error
 
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Run JavaScript tests
+        run: node --test WeatherAppTestProject/DailyForecast.test.js
+
       - name: Publish web app
         run: dotnet publish DeanH-WeatherApp/DeanH-WeatherApp.csproj --configuration Release --no-build --output website
 
@@ -64,3 +68,25 @@ jobs:
           name: website
           path: website/
           if-no-files-found: error
+
+  deploy:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: weatherapp-production
+      cancel-in-progress: false
+
+    steps:
+      - name: Download tested website
+        uses: actions/download-artifact@v8
+        with:
+          name: website
+          path: website
+
+      - name: Deploy to Azure App Service
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: WeatherApp-DeanHolland
+          package: ./website
+          publish-profile: ${{ secrets.AZUREAPPSERVICE_PUBLISHPROFILE_B6F6FD7FA7CA4C18A876A93EE5F5652F }}
