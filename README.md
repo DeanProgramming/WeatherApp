@@ -1,6 +1,6 @@
 # Live Weather & Map
 
-[![.NET 6](https://img.shields.io/badge/.NET-6.0-512BD4?logo=dotnet)](https://dotnet.microsoft.com/en-us/download/dotnet/6.0)
+[![.NET 9](https://img.shields.io/badge/.NET-9.0-512BD4?logo=dotnet)](https://dotnet.microsoft.com/en-us/download/dotnet/9.0)
 [![NUnit](https://img.shields.io/badge/Tests-NUnit-22B455?logo=dotnet)](https://nunit.org/)
 [![Azure App Service](https://img.shields.io/badge/Hosted_on-Azure_App_Service-0078D4?logo=microsoftazure)](https://weatherapp-deanholland.azurewebsites.net/)
 
@@ -16,7 +16,7 @@ The Azure App Service may take up to a minute to wake after a period of inactivi
 
 ## Overview
 
-The project demonstrates a complete external-API workflow across an ASP.NET Core MVC back end and a JavaScript front end. The browser requests weather data from the application's controller endpoints, the controller calls OpenWeatherMap asynchronously, and the returned coordinates are used to refresh an embedded OpenStreetMap.
+The project demonstrates a complete external-API workflow across an ASP.NET Core MVC back end and a JavaScript front end. The browser requests weather data from the application's controller endpoints, the controller uses a typed `OpenWeatherClient` to call OpenWeatherMap asynchronously, and the returned coordinates are used to refresh an embedded OpenStreetMap.
 
 Forecast processing happens in the browser. Three-hour readings are grouped by date and converted into concise daily average, highest, and lowest temperature summaries.
 
@@ -34,14 +34,14 @@ Forecast processing happens in the browser. Three-hour readings are grouped by d
 - Current temperature in degrees Celsius
 - Humidity percentage
 - Human-readable weather description
-- Browser-formatted sunrise and sunset times
+- Sunrise and sunset times in the selected location's local time
 
 ### Forecast analysis
 
 - Retrieve OpenWeatherMap's five-day, three-hour forecast data
 - Group individual forecast readings into daily summaries
 - Calculate the average, highest, and lowest temperature for each displayed day
-- Replace previous results when the user searches for another location
+- Cancel pending requests and replace previous results when the user searches for another location
 
 ### Interactive map
 
@@ -59,7 +59,7 @@ Forecast processing happens in the browser. Three-hour readings are grouped by d
 
 ### 1. Search by location
 
-The user enters a location. JavaScript URL-encodes the value and requests current weather and forecast data from the MVC controller. The controller queries OpenWeatherMap, deserialises the JSON response, and returns the relevant data to the browser for rendering.
+The user enters a location. JavaScript URL-encodes the value and requests current weather and forecast data from the MVC controller. `OpenWeatherClient` queries OpenWeatherMap and validates the JSON response. The controller returns the relevant data to the browser for rendering.
 
 ### 2. Use the current position
 
@@ -67,15 +67,15 @@ If the user grants browser location permission, the application sends the suppli
 
 ### 3. Summarise the forecast
 
-The browser groups the returned three-hour forecast entries by date, calculates daily average, high, and low temperatures, and renders the upcoming days as responsive forecast cards.
+The browser groups readings by local date using the location's UTC offset. Each card shows the average, high, and low temperatures for a complete day of eight readings spaced three hours apart. Partial days are skipped, so a five-day forecast can show fewer than five cards.
 
 ## System Architecture
 
 ```mermaid
 flowchart TD
     UI["Razor view and JavaScript"] --> Web["ASP.NET Core MVC controller"]
-    Web --> Weather["OpenWeatherMap REST APIs"]
-    Weather --> Web
+    Web <--> Client["OpenWeatherClient"]
+    Client <--> Weather["OpenWeatherMap REST APIs"]
     Web --> UI
     UI --> Map["OpenStreetMap embed"]
 ```
@@ -88,9 +88,10 @@ The application separates responsibilities across three main areas:
 
 2. **Application layer**
    - MVC routes for location-based and coordinate-based requests
-   - Asynchronous HTTP orchestration and external-response handling
+   - Input validation, request cancellation, and error handling
 
 3. **External-service integration**
+   - Typed `OpenWeatherClient` with a 10-second timeout and response validation
    - OpenWeatherMap current-weather and five-day forecast endpoints
    - OpenStreetMap's embeddable map view
 
@@ -107,17 +108,17 @@ The application separates responsibilities across three main areas:
 
 | Area | Technology |
 | --- | --- |
-| Web application | .NET 6, ASP.NET Core MVC, Razor Views |
+| Web application | .NET 9, ASP.NET Core MVC, Razor Views |
 | External data | OpenWeatherMap REST APIs |
 | Mapping | OpenStreetMap embedded map |
 | HTTP and JSON | `IHttpClientFactory`, `HttpClient`, Newtonsoft.Json |
 | Front end | HTML, CSS, JavaScript, Bootstrap |
-| Testing | NUnit, Moq, mocked `HttpMessageHandler`, Coverlet |
+| Testing | NUnit, Moq, mocked `HttpMessageHandler`, Coverlet, Node.js test runner |
 | Delivery | GitHub Actions build/test/publish workflow and Azure App Service |
 
 ## Automated Tests
 
-The solution contains **10 NUnit test methods** covering the server-side weather integration without making live external API calls. Moq supplies a controlled `HttpMessageHandler`, allowing success and failure paths to be tested deterministically.
+The NUnit tests cover the server-side weather integration without making live external API calls. Moq supplies a controlled `HttpMessageHandler`, allowing success and failure paths to be tested deterministically.
 
 Coverage includes:
 
@@ -126,40 +127,44 @@ Coverage includes:
 - five-day forecast lookup by location
 - five-day forecast lookup by latitude and longitude
 - unsuccessful upstream API responses
-- empty and invalid location input
+- invalid locations and coordinates, timeouts, and malformed or incomplete responses
 
-Run the complete suite with:
+The JavaScript tests cover local dates, complete forecast days, card rendering, and sunrise and sunset times.
+
+Run both suites from the repository root with
 
 ```bash
 dotnet test --configuration Release
+node --test WeatherAppTestProject/DailyForecast.test.js
 ```
 
-The repository also contains a GitHub Actions workflow that restores, builds, tests, publishes the web project, and uploads the published output as an artifact for pushes and pull requests targeting `main`.
+The repository also contains a GitHub Actions workflow that restores, builds, runs the NUnit tests, publishes the web project, and uploads the published output as an artifact for pushes and pull requests targeting `main`.
 
 ## Running the Project Locally
 
 ### Prerequisites
 
-- [.NET 6 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/6.0)
+- [.NET 9 SDK](https://dotnet.microsoft.com/en-us/download/dotnet/9.0)
+- [Node.js](https://nodejs.org/) for the JavaScript tests only
 - A free [OpenWeatherMap API key](https://openweathermap.org/api)
 
 ### 1. Clone and restore
 
 ```bash
-git clone https://github.com/DeanProgramming/WeatherApp.git
+git clone --branch develop https://github.com/DeanProgramming/WeatherApp.git
 cd WeatherApp
 dotnet restore
 ```
 
 ### 2. Configure the API key
 
-The current implementation reads the key from the `apiKey` field in `DeanH-WeatherApp/Controllers/HomeController.cs`. Replace the checked-in placeholder in your local working copy:
+For local development, store your OpenWeatherMap API key with .NET User Secrets from the repository root.
 
-```csharp
-public string apiKey = "YOUR_OPENWEATHERMAP_API_KEY";
+```bash
+dotnet user-secrets set "OpenWeather:ApiKey" "YOUR_OPENWEATHERMAP_API_KEY" --project DeanH-WeatherApp/DeanH-WeatherApp.csproj
 ```
 
-Do not commit a real API key. Moving this setting to user secrets or environment-backed configuration is listed as a next step below.
+Replace `YOUR_OPENWEATHERMAP_API_KEY` with your own key. For Azure App Service, set the `OpenWeather__ApiKey` environment variable. The application will not start if the key is missing, blank, or set to `API_KEY`.
 
 ### 3. Run the application
 
@@ -173,7 +178,7 @@ Open the HTTPS address printed by ASP.NET Core in the terminal.
 
 | Setting | Purpose | Required |
 | --- | --- | --- |
-| `HomeController.apiKey` | Authenticates requests to OpenWeatherMap | Yes |
+| `OpenWeather:ApiKey` | Authenticates requests to OpenWeatherMap | Yes |
 | Browser location permission | Enables automatic coordinate-based lookup | No |
 
 Weather requests use metric units, so temperatures are returned and displayed in degrees Celsius.
@@ -182,12 +187,14 @@ Weather requests use metric units, so temperatures are returned and displayed in
 
 | Path | Contents |
 | --- | --- |
-| `DeanH-WeatherApp/Controllers` | MVC actions and OpenWeatherMap request orchestration |
+| `DeanH-WeatherApp/Controllers` | MVC actions, input validation, and error handling |
+| `DeanH-WeatherApp/Services` | Typed OpenWeatherMap client |
+| `DeanH-WeatherApp/Options` | OpenWeatherMap configuration |
 | `DeanH-WeatherApp/Models` | Current-weather and forecast response models |
 | `DeanH-WeatherApp/Views` | Razor pages and shared layout |
 | `DeanH-WeatherApp/wwwroot/js` | Geolocation, fetching, forecast analysis, and UI rendering |
 | `DeanH-WeatherApp/wwwroot/css` | Responsive application styling |
-| `WeatherAppTestProject` | NUnit and Moq test suite |
+| `WeatherAppTestProject` | NUnit and Moq tests and JavaScript forecast tests |
 | `.github/workflows` | Automated restore, build, test, publish, and artifact workflow |
 
 ## Design Documentation
@@ -200,14 +207,7 @@ The original project design, component breakdown, and architectural decisions ar
 - OpenStreetMap is loaded as an external embedded map after a location is resolved.
 - Location permission is handled by the browser and is not required for manual searches.
 - The application does not create user accounts or persist searched locations.
-- Sunrise and sunset timestamps are formatted using the browser's locale and time zone.
-
-## Current Limitations and Next Steps
-
-This repository is a focused portfolio project rather than a production weather platform. The main next steps are:
-
-- add explicit HTTP timeouts, cancellation support, and a typed weather client
-- expand integration and browser-side tests around forecast aggregation and rendering
+- Sunrise, sunset, and forecast dates use the UTC offset supplied by OpenWeatherMap. Missing sun times or offsets are shown as `Unavailable` for sunrise and sunset.
 
 ## Author
 
