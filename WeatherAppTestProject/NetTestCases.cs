@@ -6,7 +6,8 @@ using DeanH_WeatherApp.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
 using Moq;
-using Moq.Protected;using DeanH_WeatherApp.Options;
+using Moq.Protected;
+using DeanH_WeatherApp.Options;
 using Microsoft.Extensions.Options;
 
 [TestFixture]

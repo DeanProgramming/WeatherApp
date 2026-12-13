@@ -1,7 +1,4 @@
-﻿using System.Text.Json.Serialization;
-using Newtonsoft.Json;
-
-namespace DeanH_WeatherApp.Models;
+﻿namespace DeanH_WeatherApp.Models;
 
 public sealed class WeatherData
 { 
